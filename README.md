@@ -26,7 +26,7 @@ python -m ipykernel install --user --name vision2-goes --display-name "Python (v
 python descargar_goes_diario.py --grilla cpc_grilla.nc --inicio 2018-01-01 --fin 2025-04-07 --hora 15
 ```
 
-La descarga se puede reanudar: omite archivos ya existentes. Por defecto exige 50 GiB libres y revisa el crecimiento de Git; ajustar `--min-libre-gib` según la máquina. El producto MCMIPF se obtiene del bucket público `noaa-goes16` de AWS sin credenciales. Algunos días pueden no estar disponibles: la notebook descarta ventanas de entrada incompletas. El tamaño del dataset, las fechas y las métricas pueden cambiar si cambia la cobertura.
+La descarga se puede reanudar: omite archivos ya existentes. Cada captura de disco completo pesa unos 360 MB: se baja a un temporal, se recorta a la región, se reduce y se borra, así que el período completo transfiere unos 950 GB pero ocupa unos 550 MB en disco. `--procesos` (4 por defecto) define cuántos días se procesan en paralelo; con unos 450 Mbps el período completo tarda alrededor de 5 horas. Por defecto exige 10 GiB libres (`--min-libre-gib`). Funciona en Linux, macOS y Windows. El producto MCMIPF se obtiene del bucket público `noaa-goes16` de AWS sin credenciales. Algunos días pueden no estar disponibles: la notebook descarta ventanas de entrada incompletas. El tamaño del dataset, las fechas y las métricas pueden cambiar si cambia la cobertura.
 
 2. Iniciar Jupyter desde la raíz del repositorio y abrir `TP_GOES16_lluvia_semanal.ipynb` con el kernel **Python (vision2-goes)**:
 
@@ -35,6 +35,29 @@ jupyter lab
 ```
 
 3. Ejecutar las celdas en orden. La notebook descarga automáticamente los archivos anuales de precipitación diaria [CPC Global](https://psl.noaa.gov/data/gridded/data.cpc.globalprecip.html) en `datos_crnn/cpc_diario/`, calcula la normalización solo con entrenamiento y entrena ambos modelos. No se suben datos ni pesos a Git.
+
+## Backbones preentrenados
+
+`TP_GOES16_preentrenados.ipynb` usa los mismos datos y particiones, pero reemplaza el encoder entrenado desde cero por backbones preentrenados en ImageNet ([timm](https://github.com/huggingface/pytorch-image-models)). Compara cinco variantes con varias semillas:
+
+| Variante | Qué mide |
+|---|---|
+| `multiescala_desde_cero` | modelo de la notebook original (referencia) |
+| `resnet18_aleatorio` | ResNet-18 con pesos aleatorios (control) |
+| `resnet18_imagenet` | ResNet-18 preentrenado con ajuste fino: aporte del preentrenamiento |
+| `resnet18_imagenet_congelado` | ResNet-18 preentrenado congelado: ajustar o no el encoder |
+| `efficientnet_b0_imagenet` | EfficientNet-B0 preentrenado: alternativa con menos operaciones |
+
+El encoder procesa cada día con los mismos pesos (primera convolución adaptada a 16 bandas), una ConvGRU resume los 14 días en el nivel más profundo y un decoder tipo U-Net recupera la grilla de 0,5°. La primera ejecución descarga los pesos de ImageNet desde Hugging Face.
+
+Cada variante se entrena con dos cantidades de datos (`PASOS_TRAIN`): una ventana por semana (287 ventanas, como la notebook original) y una por día (unas 7 veces más, solapadas). Validación y test usan siempre una ventana por semana. Además de la frecuencia constante, se compara contra una **climatología mensual** por celda calculada con 2018–2023: la columna `BSS_clima` (Brier skill score) es positiva solo si el modelo mejora sobre esa climatología, es decir, si aprovecha las imágenes.
+
+Los checkpoints quedan en `datos_crnn/modelos/` y las tablas de validación y test en `resultados/`. Con tres semillas se entrenan 30 modelos; para una prueba rápida, dejar una sola semilla en `SEMILLAS` y solo `PASOS_TRAIN = [7]`.
+
+Código compartido:
+
+- `modelo_datos.py`: lectura de GOES y CPC, ventanas semanales, climatología, normalización y dataset en memoria.
+- `modelos.py`: modelo original, modelo con encoder preentrenado, entrenamiento, métricas y latencia.
 
 ## Particiones y evaluación
 

@@ -6,5 +6,7 @@ netCDF4
 numpy
 pandas
 pyproj
+scipy
+timm
 torch
 xarray
