@@ -1,0 +1,223 @@
+\documentclass[conference]{IEEEtran}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish,es-nodecimaldot]{babel}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage{cite}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta}
+\usepackage[hidelinks]{hyperref}
+
+\begin{document}
+
+\title{Predicción semanal de lluvia sobre Argentina con imágenes GOES-16: ¿aportan los encoders preentrenados en ImageNet?}
+
+% COMPLETAR: nombres, legajos/afiliación y mails de los 3--4 integrantes
+\author{\IEEEauthorblockN{Walter Gabriel Sotelo (a2637), Esteban Leonardo Torres Martín (a2639), Juan Pablo Castellino (a2610)}
+\IEEEauthorblockA{Carrera de Especialización en Inteligencia Artificial (CEIA), Visión por Computadora II\\
+Universidad de Buenos Aires, Argentina\\
+waltergsotelo@gmail.com, leoestebantm@gmail.com, jpcastellino@gmail.com}}
+
+\maketitle
+
+\begin{abstract}
+Se aborda la predicción de ocurrencia de lluvia semanal (acumulado $\geq 1$~mm en los siete días siguientes) sobre una grilla de $0{,}5^\circ$ de Argentina, formulada como segmentación semántica binaria a partir de 14 imágenes diarias de las 16 bandas del satélite GOES-16. Se compara un modelo multiescala entrenado desde cero (32\,mil parámetros) con arquitecturas encoder--ConvGRU--decoder basadas en ResNet-18 y EfficientNet-B0 con pesos de ImageNet (ajuste fino y extractor congelado), con tres semillas, dos densidades de ventanas de entrenamiento y dos referencias sin imágenes (frecuencia constante y climatología mensual). El preentrenamiento no mejora el desempeño: en validación, ResNet-18 con ImageNet obtiene BCE $0{,}534$ contra $0{,}516$ sin preentrenar, mientras que el modelo multiescala logra el mejor valor ($0{,}510$; $\mathrm{BSS}=0{,}043$ respecto de la climatología), con una latencia 3 veces menor. En test (12 semanas de 2025) ningún modelo supera claramente a la climatología (F1 $0{,}872$ contra $0{,}878$). Se discuten las causas y se propone una extensión que estima también el acumulado en mm (MAE $11{,}4$~mm).
+\end{abstract}
+
+\begin{IEEEkeywords}
+segmentación, transfer learning, GOES-16, precipitación, ConvGRU, ResNet, EfficientNet
+\end{IEEEkeywords}
+
+\section{Introducción}
+La predicción de precipitaciones con resolución espacial puede resultar una herramienta de interés para sectores que dependen de la disponibilidad de agua, como la agricultura y la generadoras hidroeléctricas. En Argentina, donde la economía es fuertemente dependiente de la actividad agroindustrial, disponer de estimaciones anticipadas con alta resolución geográfica puede contribuir a la toma de decisiones. En este trabajo se evalúa la factibilidad de la predicción de la ocurrencia de precipitación acumulada superior a 1~mm durante los siguientes siete días para cada celda de una grilla espacial del territorio argentino, utilizando información satelital y un modelo de aprendizaje profundo espacio-temporal. Las imágenes multiespectrales de satélites geoestacionarios como GOES-16 \cite{schmit2017} ofrecen cobertura continua, y los modelos de Inteligencia Artificial (IA) basados en redes neuronales han mostrado buenos resultados para pronósticos de precipitación a partir de datos satelitales y de radar: MetNet \cite{sonderby2020} y MetNet-2 \cite{espeholt2022}, de Google, pronostican precipitación hasta 12 horas con buena resolución espacial y superan a modelos numéricos operativos en ese rango, y DGMR \cite{ravuri2021}, desplegado en el servicio meteorológico del Reino Unido, genera nowcasting probabilístico a partir de radar. Estos casos usan arquitecturas entrenadas desde cero con grandes volúmenes de datos.
+
+En visión por computadora es habitual iniciar desde encoders preentrenados en ImageNet. Sin embargo, las imágenes satelitales multiespectrales difieren de las fotografías RGB en número de canales, resolución y estadística, y trabajos previos muestran que la transferencia puede aportar poco cuando el dominio es muy distinto \cite{raghu2019}. El objetivo de este trabajo es evaluar, con una metodología controlada, \emph{si los encoders preentrenados mejoran la predicción semanal de lluvia sobre Argentina} frente a un modelo ligero entrenado desde cero, y a qué costo computacional. Las contribuciones son:
+(i)~un protocolo reproducible con particiones temporales, tres semillas y referencias sin imágenes (incluida la climatología mensual, una línea base exigente);
+(ii)~una comparación de seis configuraciones de encoder en métricas probabilísticas, de máscara y de costo; y
+(iii)~un análisis de por qué el preentrenamiento no aporta en este problema.
+
+\section{Metodología y desarrollo}
+\subsection{Datos y problema}
+Los datos de entrada son capturas GOES-16 ABI (producto MCMIPF, 16 bandas) de las 15~UTC, reducidas a la grilla de $0{,}5^\circ$ de CPC ($70\times46$ celdas) sobre Argentina. Las etiquetas provienen de la precipitación diaria CPC Global de NOAA \cite{chen2008}: para una ventana cuya última imagen es del día $D$, la etiqueta de cada celda es 1 si la lluvia acumulada de $D{+}1$ a $D{+}7$ alcanza 1~mm. Se evalúan solo las celdas con dato los siete días. Cada ejemplo es un tensor $14\times16\times70\times46$ y la salida es un mapa $70\times46$. Las particiones son bloques temporales (Tabla~\ref{tab:splits}), sin ventanas que crucen límites. La media y el desvío por banda se calculan solo con entrenamiento. El conjunto de test termina en abril de 2025, cuando GOES-16 dejó de operar como GOES-Este.
+
+\begin{table}[t]
+\caption{Particiones temporales (una ventana semanal en val./test).}
+\label{tab:splits}
+\centering
+\small
+\begin{tabular}{lcccc}
+\toprule
+Partición & Período & Ventanas & Píxeles válidos & Con lluvia \\
+\midrule
+Train (cada 7 d) & 2018--2023 & 287 & 548\,744 & 60,6\,\% \\
+Train (cada 1 d) & 2018--2023 & 2003 & 3\,829\,736 & 60,5\,\% \\
+Val & 2024 & 48 & 91\,776 & 59,0\,\% \\
+Test & 2025 (12 sem.) & 12 & 22\,944 & 74,6\,\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Referencias sin imágenes}
+Se definen dos predictores calculados solo con la lluvia de entrenamiento: la \textbf{frecuencia constante} (60,7\,\%) y la \textbf{climatología mensual}, la proporción de semanas con lluvia por celda y mes con suavizado de Laplace (Fig.~\ref{fig:clima}). Un modelo que no supera la climatología solo aprendió dónde y cuándo suele llover. Para cuantificarlo se usa el \emph{Brier skill score} respecto de la climatología, $\mathrm{BSS}=1-\mathrm{Brier}/\mathrm{Brier}_{\mathrm{clima}}$.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.9\columnwidth]{figs/cell6_1.png}
+\caption{Climatología mensual por celda (2018--2023): fracción de semanas con lluvia $\geq 1$~mm. Es la referencia sin imágenes.}
+\label{fig:clima}
+\end{figure}
+
+\subsection{Arquitecturas}
+Todas las variantes procesan los 14 días con la misma estructura (Fig.~\ref{fig:arch}): un encoder por día, una ConvGRU \cite{ballas2016} que resume la secuencia en el nivel más profundo y un decoder tipo U-Net \cite{ronneberger2015} que produce logits por celda. La Tabla~\ref{tab:variantes} resume las variantes. Los encoders preentrenados provienen de \texttt{timm} \cite{wightman2019}; la primera convolución se adapta a 16 canales repitiendo los filtros RGB escalados por $3/16$ para conservar la magnitud de las activaciones. La imagen se reescala $\times2$ y se usan cuatro etapas (reducción 16, mapa más profundo de $9\times6$), y se descarta la última etapa, la más especializada en las clases de ImageNet. Se eligieron ResNet-18 \cite{he2016} y EfficientNet-B0 \cite{tan2019} por tamaño: con 287 semanas independientes y 14 imágenes por ejemplo, un backbone mayor sobreajustaría y sería lento. No se usa espejado ni rotación: la geografía es fija y esas transformaciones generan situaciones físicamente imposibles.
+
+\begin{figure}[t]
+\centering
+\resizebox{\columnwidth}{!}{%
+\begin{tikzpicture}[node distance=5mm and 6mm, every node/.style={font=\scriptsize},
+ box/.style={draw, rounded corners=1pt, align=center, minimum height=8mm, inner sep=2pt}]
+\node[box] (in) {14 días\\$16\times70\times46$};
+\node[box, right=of in] (enc) {Encoder\\(pesos comp.)};
+\node[box, right=of enc] (gru) {ConvGRU\\(14 pasos)};
+\node[box, right=of gru] (dec) {Decoder\\U-Net};
+\node[box, right=of dec] (out) {Mapa $70\times46$\\$P(\text{lluvia}\geq1\,\text{mm})$};
+\draw[-{Stealth}] (in)--(enc); \draw[-{Stealth}] (enc)--(gru);
+\draw[-{Stealth}] (gru)--(dec); \draw[-{Stealth}] (dec)--(out);
+\draw[-{Stealth}, dashed] (enc.south) -- ++(0,-5mm) -| node[pos=0.25,below]{saltos (último día)} (dec.south);
+\end{tikzpicture}}
+\caption{Arquitectura común. Solo cambia el encoder (Tabla~\ref{tab:variantes}); el modelo base no usa saltos.}
+\label{fig:arch}
+\end{figure}
+
+\begin{table}[t]
+\caption{Variantes, parámetros y latencia por predicción (14 días $\to$ un mapa, GPU Apple MPS).}
+\label{tab:variantes}
+\centering
+\small
+\begin{tabular}{llrrr}
+\toprule
+Variante & Pesos & Parám. & Entren. & Lat. (ms) \\
+\midrule
+Multiescala (1$\times$1/3$\times$3/5$\times$5) & aleatorios & 32\,k & 32\,k & 4,2 \\
+ResNet-18 & aleatorios & 3,62\,M & 3,62\,M & 11,6 \\
+ResNet-18 & ImageNet, ajuste fino & 3,62\,M & 3,62\,M & 11,7 \\
+ResNet-18 & ImageNet, congelado & 3,62\,M & 0,80\,M & 11,6 \\
+EfficientNet-B0 & ImageNet, ajuste fino & 1,51\,M & 1,51\,M & 16,1 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Cada variante aisla un factor: ResNet-18 aleatorio vs.\ ImageNet mide el aporte del preentrenamiento con la misma arquitectura; ajuste fino vs.\ congelado mide cuánto debe adaptarse el encoder; EfficientNet-B0 explora una alternativa con menos parámetros.
+
+\subsection{Entrenamiento y evaluación}
+Pérdida BCE, optimizador AdamW \cite{loshchilov2019} (decaimiento $10^{-4}$) con recorte de gradiente, lote de 4 ejemplos, hasta 15 épocas con parada temprana (paciencia 4) y selección del mejor estado por BCE de validación. La tasa es $10^{-3}$ y $10^{-4}$ para el encoder preentrenado, para no degradar sus filtros mientras el decoder es aleatorio. Cada variante se entrena con ventanas cada 7 días (sin solapamiento) y cada 1 día (7 veces más ejemplos, solapados), con semillas 42, 43 y 44. Validación y test usan una ventana por semana. Se informan BCE y Brier (calidad probabilística), BSS, y precisión, recall, F1 e IoU con umbral 0,5. La selección del modelo se hace solo en validación y el test se mira al final. El código y las instrucciones para descargar los datos están en el repositorio del proyecto.\footnote{\url{https://github.com/waltergsotelo/computer_vision_2}}
+
+\section{Resultados experimentales}
+\subsection{Validación (2024)}
+La Tabla~\ref{tab:val} muestra media $\pm$ desvío entre semillas. Las referencias sin imágenes son exigentes: la climatología alcanza F1 0,798, casi igual al de todos los modelos (0,784--0,799). La diferencia aparece en las métricas probabilísticas: solo el modelo multiescala y ResNet-18 aleatorio superan a la climatología (BSS positivo), mientras que \emph{todas} las variantes con ImageNet quedan peor que ella con ventana semanal (BSS negativo). Con la misma arquitectura, ImageNet empeora la BCE respecto de la inicialización aleatoria ($0{,}544$ vs.\ $0{,}521$ con ventana semanal; $0{,}534$ vs.\ $0{,}516$ con ventana diaria), una diferencia de 4 a 5 desvíos con ventana semanal. El ajuste fino y el encoder congelado rinden parecido ($0{,}544$ vs.\ $0{,}542$), aunque el segundo entrena 4,5 veces menos parámetros. EfficientNet-B0 tiene menos parámetros que ResNet-18 pero es más lenta (16,1 vs.\ 11,7~ms) y obtiene la BCE más alta y variable.
+
+La Fig.~\ref{fig:curvas} muestra por qué: los encoders grandes alcanzan su mejor época de validación en la 1--3 (ImageNet) y luego sobreajustan (la BCE de entrenamiento baja a 0,31--0,39 mientras la de validación sube hasta 0,72), mientras que el modelo multiescala mejora de forma estable hasta la época 4--12. Aumentar las ventanas (cada 1 día) beneficia sobre todo al modelo multiescala ($0{,}523\to0{,}510$) pero no corrige el sobreajuste de los encoders grandes, porque las ventanas solapadas no aportan información independiente.
+
+\begin{table*}[t]
+\caption{Validación 2024 (media $\pm$ desvío, 3 semillas). BCE con ambas densidades de ventanas; resto de métricas con ventana diaria. Mejor valor en negrita.}
+\label{tab:val}
+\centering
+\small
+\begin{tabular}{lcccccc}
+\toprule
+Variante & BCE (cada 7 d) & BCE (cada 1 d) & BSS clima & F1 & Recall & Mejor época \\
+\midrule
+Frecuencia constante & 0,677 & 0,677 & $-0{,}372$ & 0,742 & 1,000 & -- \\
+Climatología mensual & 0,534 & 0,534 & 0 & 0,798 & 0,850 & -- \\
+\midrule
+Multiescala, desde cero & $0{,}523\pm0{,}000$ & $\mathbf{0{,}510\pm0{,}002}$ & $\mathbf{0{,}043}$ & 0,798 & 0,833 & 4,3 \\
+ResNet-18, aleatorio & $0{,}521\pm0{,}004$ & $0{,}516\pm0{,}006$ & 0,033 & $\mathbf{0{,}799}$ & 0,837 & 1,7 \\
+ResNet-18, ImageNet & $0{,}544\pm0{,}006$ & $0{,}534\pm0{,}007$ & $-0{,}006$ & 0,798 & 0,858 & 1,0 \\
+ResNet-18, ImageNet congelado & $0{,}542\pm0{,}004$ & $0{,}545\pm0{,}015$ & $-0{,}033$ & 0,786 & 0,842 & 1,7 \\
+EfficientNet-B0, ImageNet & $0{,}546\pm0{,}007$ & $0{,}542\pm0{,}019$ & $-0{,}021$ & 0,784 & 0,810 & 1,0 \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figs/cell14_2.png}
+\caption{BCE de validación por época (semilla 42). Los encoders grandes alcanzan su mínimo en las primeras épocas y sobreajustan; el modelo multiescala converge de forma estable.}
+\label{fig:curvas}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figs/cell14_3.png}
+\caption{Calidad vs.\ costo: BCE de validación (media $\pm$ desvío), parámetros y latencia. El modelo de 32\,k parámetros es el mejor y el más rápido.}
+\label{fig:tradeoff}
+\end{figure}
+
+\subsection{Test (enero--abril 2025)}
+Se evalúan todas las variantes con la selección ya fijada en validación (multiescala, ventana diaria). La Tabla~\ref{tab:test} muestra que ningún modelo supera de forma clara a la climatología (BSS entre $-0{,}030$ y $+0{,}012$, con desvíos de hasta $0{,}037$). El modelo elegido alcanza la menor BCE ($0{,}430$) y el único BSS positivo, pero la diferencia con la climatología ($0{,}436$) es menor que el desvío entre semillas. El test es además pequeño (12 semanas) y con más lluvia que el entrenamiento (74,6\,\% vs.\ 60,5\,\%): la referencia constante, que predice siempre lluvia, alcanza allí F1 0,855 \emph{sin usar el satélite}. Por eso el F1 aislado es poco informativo y se prioriza la BCE/BSS. Cualitativamente (Fig.~\ref{fig:mapas}) los modelos reproducen la estructura general de la climatología (norte húmedo, meseta patagónica seca, franja andina) pero sobreestiman la extensión de la lluvia en semanas secas.
+
+\begin{table}[t]
+\caption{Test 2025 (media $\pm$ desvío, 3 semillas, ventana diaria).}
+\label{tab:test}
+\centering
+\small
+\begin{tabular}{lcccc}
+\toprule
+Variante & BCE & BSS & F1 & IoU \\
+\midrule
+Frec.\ constante & 0,609 & $-0{,}522$ & 0,855 & 0,746 \\
+Climatología & 0,436 & 0 & 0,878 & 0,783 \\
+\midrule
+Multiescala & $\mathbf{0{,}430\pm0{,}014}$ & $\mathbf{0{,}012}$ & 0,872 & 0,772 \\
+ResNet-18 aleat. & $0{,}438\pm0{,}007$ & $-0{,}015$ & 0,870 & 0,769 \\
+ResNet-18 ImageNet & $0{,}442\pm0{,}007$ & $-0{,}019$ & 0,876 & 0,779 \\
+ResNet-18 congelado & $0{,}446\pm0{,}005$ & $-0{,}030$ & 0,870 & 0,770 \\
+EfficientNet-B0 & $0{,}440\pm0{,}012$ & $-0{,}014$ & 0,870 & 0,770 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.9\textwidth]{figs/cell17_4.png}
+\caption{Semana de test del 15 al 21 de enero de 2025: observado (CPC), climatología mensual, modelo multiescala y ResNet-18 con ImageNet. Gris: sin dato.}
+\label{fig:mapas}
+\end{figure*}
+
+\subsection{Extensión: estimación de la cantidad de lluvia}
+Sobre el modelo elegido se entrenó una versión con dos salidas (probabilidad de lluvia $\geq1$~mm y $\log(1+\text{mm})$ con pérdida Smooth L1, peso 1 para cada término). Con umbral de decisión elegido por F1 en validación ($0{,}41\pm0{,}01$), en test se obtiene F1 $0{,}884\pm0{,}002$, BCE $0{,}434\pm0{,}003$, MAE $11{,}4\pm0{,}1$~mm y RMSE $20{,}2\pm0{,}5$~mm por semana; aplicar la máscara de ocurrencia no mejora el error en mm ($11{,}4$~mm). Las estimaciones reproducen las zonas de lluvia pero subestiman los extremos ($\geq 60$~mm), típicos de la región pampeana en verano.
+
+\section{Discusión}
+\emph{¿Por qué no transfiere ImageNet?} Los filtros preentrenados capturan bordes y texturas de fotografías RGB; aquí la entrada son 16 bandas visibles e infrarrojas en una grilla gruesa de $70\times46$ celdas, con 287 ejemplos semanales independientes. La capacidad adicional de ResNet-18 (110 veces más parámetros) se usa para memorizar el entrenamiento en 1--3 épocas. Además, la lluvia de los 7 días siguientes depende en gran parte de sistemas que todavía no son visibles en la última imagen, por lo que la climatología ya resume casi toda la señal predecible y el margen de mejora para cualquier encoder es pequeño. Esto es coherente con que los casos exitosos \cite{sonderby2020,espeholt2022,ravuri2021} trabajen a horizontes de horas y con entrenamiento desde cero.
+
+\emph{Limitaciones.} El test cubre solo 12 semanas de verano y otoño; las celdas vecinas y las semanas consecutivas están correlacionadas; se usa una sola imagen diaria (15~UTC); CPC es una estimación grillada con cobertura espacial incompleta; y el entrenamiento en GPU no es determinista, por lo que diferencias de BCE menores a 0,01 no son concluyentes.
+
+\section{Conclusiones}
+\begin{enumerate}
+\item La climatología mensual es una referencia muy exigente: sin imágenes alcanza F1 0,798 en validación y 0,878 en test. Reportar solo F1 sobreestima la utilidad del modelo; hay que comparar con BCE/BSS.
+\item El mejor modelo (multiescala, ventana diaria) mejora a la climatología un 4,3\,\% en Brier en validación (BSS 0,043), pero en test la mejora ($+0{,}012$) cae dentro del ruido entre semillas.
+\item El preentrenamiento en ImageNet no aporta: con la misma arquitectura, ResNet-18 con ImageNet tiene peor BCE que sin preentrenar ($0{,}544$ vs.\ $0{,}521$ con ventana semanal) y BSS negativo en validación.
+\item Congelar el encoder no mejora la generalización y deja de rendir igual que el ajuste fino con ventana diaria, aunque reduce los parámetros entrenables de 3,6\,M a 0,8\,M y los tiempos de entrenamiento.
+\item Entre los encoders preentrenados es preferible ResNet-18 sobre EfficientNet-B0: la segunda tiene menos parámetros pero mayor latencia (16,1 vs.\ 11,7~ms) y mayor variabilidad entre semillas.
+\item Un modelo de 32\,mil parámetros, 110 veces menor que ResNet-18, obtiene la mejor BCE y la menor latencia (4,2~ms), lo que favorece su despliegue en hardware modesto.
+\item Una cabeza adicional de regresión estima el acumulado semanal con MAE de 11,4~mm sin degradar la clasificación (F1 0,884), aunque subestima las lluvias extremas.
+\end{enumerate}
+Como trabajo futuro: horizontes más cortos o estimación de la lluvia del mismo día, donde la nubosidad observada sí contiene señal; encoders preentrenados con imágenes satelitales multiespectrales; y más capturas por día.
+
+\begin{thebibliography}{99}
+\bibitem{schmit2017} T. J. Schmit \emph{et al.}, ``A closer look at the ABI on the GOES-R series,'' \emph{Bull.\ Amer.\ Meteor.\ Soc.}, vol.~98, no.~4, pp.~681--698, 2017.
+\bibitem{sonderby2020} C. K. S{\o}nderby \emph{et al.}, ``MetNet: A neural weather model for precipitation forecasting,'' arXiv:2003.12140, 2020.
+\bibitem{espeholt2022} L. Espeholt \emph{et al.}, ``Deep learning for twelve hour precipitation forecasts,'' \emph{Nature Commun.}, vol.~13, art.~5145, 2022.
+\bibitem{ravuri2021} S. Ravuri \emph{et al.}, ``Skilful precipitation nowcasting using deep generative models of radar,'' \emph{Nature}, vol.~597, pp.~672--677, 2021.
+\bibitem{chen2008} M. Chen \emph{et al.}, ``Assessing objective techniques for gauge-based analyses of global daily precipitation,'' \emph{J.\ Geophys.\ Res.}, vol.~113, D04110, 2008.
+\bibitem{raghu2019} M. Raghu, C. Zhang, J. Kleinberg, and S. Bengio, ``Transfusion: Understanding transfer learning for medical imaging,'' in \emph{Proc.\ NeurIPS}, 2019.
+\bibitem{he2016} K. He, X. Zhang, S. Ren, and J. Sun, ``Deep residual learning for image recognition,'' in \emph{Proc.\ CVPR}, 2016, pp.~770--778.
+\bibitem{tan2019} M. Tan and Q. Le, ``EfficientNet: Rethinking model scaling for convolutional neural networks,'' in \emph{Proc.\ ICML}, 2019.
+\bibitem{ronneberger2015} O. Ronneberger, P. Fischer, and T. Brox, ``U-Net: Convolutional networks for biomedical image segmentation,'' in \emph{Proc.\ MICCAI}, 2015.
+\bibitem{ballas2016} N. Ballas, L. Yao, C. Pal, and A. Courville, ``Delving deeper into convolutional networks for learning video representations,'' in \emph{Proc.\ ICLR}, 2016.
+\bibitem{loshchilov2019} I. Loshchilov and F. Hutter, ``Decoupled weight decay regularization,'' in \emph{Proc.\ ICLR}, 2019.
+\bibitem{wightman2019} R. Wightman, ``PyTorch Image Models (timm),'' GitHub repository, 2019. [Online]. Available: \url{https://github.com/huggingface/pytorch-image-models}
+\end{thebibliography}
+
+\end{document}

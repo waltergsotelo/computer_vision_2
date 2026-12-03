@@ -1,8 +1,37 @@
 # Visión por Computadora 2 — lluvia semanal con GOES-16
 
+**Integrantes:** Walter Gabriel Sotelo (a2637), Esteban Leonardo Torres Martín (a2639), Juan Pablo Castellino (a2610). CEIA, Universidad de Buenos Aires.
+
+## Notebooks
+
+| Notebook | Contenido |
+|---|---|
+| `TP_GOES16_lluvia_semanal.ipynb` | Modelo base: CNN multiescala + ConvGRU, stride vs. MaxPooling. |
+| `TP_GOES16_preentrenados.ipynb` | Experimento principal: encoders ResNet-18 y EfficientNet-B0 (ImageNet, `timm`) vs. modelo multiescala desde cero, baselines (frecuencia y climatología mensual), 3 semillas, y extensión con estimación de mm. |
+
+El paper (formato IEEE) está en `paper/` (`paper.tex`, `paper.pdf`, `figs/`). Para compilarlo: `cd paper && pdflatex paper.tex` (dos veces).
+
+### Resultados principales (experimento con preentrenados)
+
+Validación 2024, BCE media de 3 semillas (menor es mejor; la climatología mensual obtiene 0,534):
+
+| Variante | BCE ventana semanal | BCE ventana diaria |
+|---|---|---|
+| Multiescala desde cero (32 mil parámetros) | 0,523 | **0,510** |
+| ResNet-18 aleatorio | 0,521 | 0,516 |
+| ResNet-18 ImageNet | 0,544 | 0,534 |
+| ResNet-18 ImageNet congelado | 0,542 | 0,545 |
+| EfficientNet-B0 ImageNet | 0,546 | 0,542 |
+
+El preentrenamiento en ImageNet no mejora la predicción; en test (12 semanas) ningún modelo supera claramente a la climatología. Detalles en el paper.
+
+Módulos: `modelo_datos.py` (lectura de datos, ventanas, etiquetas, climatología, ConvGRU) y `modelos.py` (arquitecturas, entrenamiento, métricas y latencia). La segunda notebook escribe tablas en `resultados/` y checkpoints en `datos_crnn/modelos/` (ambos fuera de Git).
+
+---
+
 Trabajo práctico de segmentación binaria: con 14 imágenes diarias de las 16 bandas de GOES-16 se predice para cada celda si la lluvia acumulada durante los siete días siguientes alcanza 1 mm. El umbral se puede cambiar en la notebook. Las etiquetas son estimaciones diarias CPC de NOAA; los píxeles sin datos para alguno de los siete días se excluyen de las métricas.
 
-El modelo combina una CNN multiescala (kernels 1×1, 3×3 y 5×5), una ConvGRU y un decoder. Se comparan dos métodos de reducción espacial: convoluciones con stride y MaxPooling. La selección usa validación temporal y se muestra la evaluación de test. Se usan cinco épocas por variante como configuración inicial.
+El modelo combina una CNN multiescala (kernels 1×1, 3×3 y 5×5), una ConvGRU y un decoder. Se comparan dos métodos de reducción espacial: convoluciones con stride y MaxPooling. La selección usa validación temporal y se muestra la evaluación de test. La cantidad de épocas y las demás opciones de entrenamiento se configuran al inicio de cada notebook.
 
 ## Requisitos
 
@@ -28,7 +57,7 @@ python descargar_goes_diario.py --grilla cpc_grilla.nc --inicio 2018-01-01 --fin
 
 La descarga se puede reanudar: omite archivos ya existentes. Por defecto exige 50 GiB libres y revisa el crecimiento de Git; ajustar `--min-libre-gib` según la máquina. El producto MCMIPF se obtiene del bucket público `noaa-goes16` de AWS sin credenciales. Algunos días pueden no estar disponibles: la notebook descarta ventanas de entrada incompletas. El tamaño del dataset, las fechas y las métricas pueden cambiar si cambia la cobertura.
 
-2. Iniciar Jupyter desde la raíz del repositorio y abrir `TP_GOES16_lluvia_semanal.ipynb` con el kernel **Python (vision2-goes)**:
+2. Iniciar Jupyter desde la raíz del repositorio y abrir `TP_GOES16_lluvia_semanal.ipynb` o `TP_GOES16_preentrenados.ipynb` con el kernel **Python (vision2-goes)**:
 
 ```bash
 jupyter lab
