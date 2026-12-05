@@ -21,16 +21,9 @@ class ModeloMultiescala(nn.Module):
 
     def __init__(self, pooling=False, canales=16, salidas=1):
         super().__init__()
-        self.ramas = nn.ModuleList([nn.Sequential(nn.Conv2d(canales, 8, k, padding=k // 2), nn.ReLU()) for k in (1, 3, 5)])
-        if pooling:
-            self.encoder = nn.Sequential(nn.Conv2d(24, 24, 3, padding=1), nn.ReLU(), nn.MaxPool2d(2, ceil_mode=True),
-                                         nn.Conv2d(24, 16, 3, padding=1), nn.ReLU(), nn.MaxPool2d(2, ceil_mode=True))
-        else:
-            self.encoder = nn.Sequential(nn.Conv2d(24, 24, 3, stride=2, padding=1), nn.ReLU(),
-                                         nn.Conv2d(24, 16, 3, stride=2, padding=1), nn.ReLU())
+        self.ramas, self.encoder = encoder_multiescala(canales, pooling)
         self.gru = ConvGRUCell(16, 16)
-        self.decoder = nn.Sequential(nn.Conv2d(16, 32, 3, padding=1), nn.ReLU(), nn.Conv2d(32, 16, 1), nn.ReLU(),
-                                     nn.Conv2d(16, salidas, 1))
+        self.decoder = decoder_multiescala(salidas)
 
     def forward(self, x):
         h = None
@@ -38,6 +31,61 @@ class ModeloMultiescala(nn.Module):
             h = self.gru(self.encoder(torch.cat([r(dia) for r in self.ramas], dim=1)), h)
         h = F.interpolate(h, size=x.shape[-2:], mode='bilinear', align_corners=False)
         return self.decoder(h)
+
+
+def encoder_multiescala(canales, pooling):
+    ramas = nn.ModuleList([nn.Sequential(nn.Conv2d(canales, 8, k, padding=k // 2), nn.ReLU()) for k in (1, 3, 5)])
+    if pooling:
+        encoder = nn.Sequential(nn.Conv2d(24, 24, 3, padding=1), nn.ReLU(), nn.MaxPool2d(2, ceil_mode=True),
+                                nn.Conv2d(24, 16, 3, padding=1), nn.ReLU(), nn.MaxPool2d(2, ceil_mode=True))
+    else:
+        encoder = nn.Sequential(nn.Conv2d(24, 24, 3, stride=2, padding=1), nn.ReLU(),
+                                nn.Conv2d(24, 16, 3, stride=2, padding=1), nn.ReLU())
+    return ramas, encoder
+
+
+def decoder_multiescala(salidas):
+    return nn.Sequential(nn.Conv2d(16, 32, 3, padding=1), nn.ReLU(), nn.Conv2d(32, 16, 1), nn.ReLU(),
+                         nn.Conv2d(16, salidas, 1))
+
+
+class ModeloTransformerEspaciotemporal(nn.Module):
+    """CNN compartida por día y atención conjunta sobre tokens de tiempo y espacio."""
+
+    def __init__(self, canales=16, salidas=1, historial=14, grilla_tokens=(9, 6),
+                 dimension=32, cabezas=4, capas=2, dropout=0.1):
+        super().__init__()
+        if historial < 1 or len(grilla_tokens) != 2 or min(grilla_tokens) < 1:
+            raise ValueError('El historial y la grilla de tokens deben ser positivos.')
+        if dimension < 1 or cabezas < 1 or dimension % cabezas or capas < 1:
+            raise ValueError('La dimensión debe ser divisible por las cabezas y debe haber al menos una capa.')
+        self.historial = historial
+        self.grilla_tokens = tuple(grilla_tokens)
+        self.ramas, self.encoder = encoder_multiescala(canales, pooling=True)
+        self.proyeccion = nn.Conv2d(16, dimension, 1)
+        self.pos_tiempo = nn.Parameter(torch.empty(1, historial, 1, dimension))
+        self.pos_espacio = nn.Parameter(torch.empty(1, 1, grilla_tokens[0] * grilla_tokens[1], dimension))
+        nn.init.normal_(self.pos_tiempo, std=0.02)
+        nn.init.normal_(self.pos_espacio, std=0.02)
+        capa = nn.TransformerEncoderLayer(dimension, cabezas, dim_feedforward=4 * dimension,
+                                          dropout=dropout, batch_first=True)
+        self.transformer = nn.TransformerEncoder(capa, num_layers=capas)
+        self.salida = nn.Conv2d(dimension, 16, 1)
+        self.decoder = decoder_multiescala(salidas)
+
+    def forward(self, x):
+        if x.ndim != 5 or x.shape[1] != self.historial:
+            raise ValueError(f'Se esperan entradas [lote, {self.historial}, canales, lat, lon].')
+        lote, tiempo, canales, alto, ancho = x.shape
+        dias = x.reshape(lote * tiempo, canales, alto, ancho)
+        rasgos = self.encoder(torch.cat([rama(dias) for rama in self.ramas], dim=1))
+        reducido = F.adaptive_avg_pool2d(self.proyeccion(rasgos), self.grilla_tokens)
+        tokens = reducido.flatten(2).transpose(1, 2).reshape(lote, tiempo, -1, reducido.shape[1])
+        tokens = (tokens + self.pos_tiempo + self.pos_espacio).flatten(1, 2)
+        tokens = self.transformer(tokens).reshape(lote, tiempo, -1, reducido.shape[1])
+        ultimo = tokens[:, -1].transpose(1, 2).reshape(lote, reducido.shape[1], *self.grilla_tokens)
+        rasgos_salida = F.interpolate(self.salida(ultimo), size=(alto, ancho), mode='bilinear', align_corners=False)
+        return self.decoder(rasgos_salida)
 
 
 class BloqueDecoder(nn.Module):
@@ -132,6 +180,8 @@ def crear_modelo(config):
         return ModeloMultiescala(**config)
     if tipo == 'preentrenado':
         return ModeloPreentrenado(**config)
+    if tipo == 'transformer_espaciotemporal':
+        return ModeloTransformerEspaciotemporal(**config)
     raise ValueError(f'Tipo de modelo desconocido: {tipo}')
 
 

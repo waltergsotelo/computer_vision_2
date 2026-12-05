@@ -53,6 +53,10 @@ uv pip install --python .venv-gpu\Scripts\python.exe -r requirements.txt
 
 Selecciona el intérprete `.venv-gpu` como kernel de la notebook. La celda de configuración muestra el dispositivo; si CUDA no está disponible, avisa que se usará CPU. Otras placas o controladores pueden requerir una combinación distinta de PyTorch y CUDA.
 
+### Comparación con Transformer
+
+`TP_GOES16_transformer.ipynb` compara una ConvGRU entrenada de nuevo con un Transformer de atención conjunta espacio-temporal y cuatro cabezas. Ambas variantes usan la misma CNN, particiones y entrenamiento conjunto de ocurrencia y cantidad. El Transformer reduce la grilla espacial antes de la atención para limitar la memoria, por lo que la comparación también incluye ese cambio de resolución. La notebook reutiliza la preparación de datos de Drive y el kernel GPU descritos arriba; guarda métricas y checkpoints en subcarpetas propias. La corrida completa entrena 12 modelos y puede tardar varias horas.
+
 ## Particiones y evaluación
 
 Entrenamiento: 2018–2023; validación: 2024; test: 2025. Una ventana se descarta si cruza los límites de una partición. La última imagen corresponde a las 15 UTC del día D y la etiqueta a D+1 hasta D+7 (00 UTC de D+1 a 00 UTC de D+8): queda un intervalo de 9 horas entre entrada y etiqueta. El test disponible en el experimento original comprende solo 12 semanas, por lo que no representa necesariamente todo un año. La comparación debe considerar BCE, precisión, recall, F1 e IoU, además de la referencia que siempre predice la clase mayoritaria. Las celdas vecinas están correlacionadas.
