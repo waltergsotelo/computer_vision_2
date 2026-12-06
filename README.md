@@ -65,6 +65,23 @@ jupyter lab
 
 3. Ejecutar las celdas en orden. La notebook descarga automáticamente los archivos anuales de precipitación diaria [CPC Global](https://psl.noaa.gov/data/gridded/data.cpc.globalprecip.html) en `datos_crnn/cpc_diario/`, calcula la normalización solo con entrenamiento y entrena ambos modelos. No se suben datos ni pesos a Git.
 
+### Notebook de backbones en Colab o en local
+
+Para `TP_GOES16_preentrenados.ipynb`, instala `requirements.txt` y ejecuta desde la raíz del proyecto. La primera celda de código descarga desde los enlaces compartidos de Drive tanto en Colab como en local: guarda el ZIP GOES en `datos_crnn/`, extrae las imágenes de las 15 UTC en `datos_crnn/goes_diario/` y guarda los archivos CPC en `datos_crnn/cpc_diario/`. Reutiliza los archivos existentes y verifica que las imágenes extraídas coincidan con el ZIP. Se necesita espacio para el ZIP, su contenido y los archivos CPC; en Colab se pierden al reiniciar el entorno salvo que se use almacenamiento persistente.
+
+La sección de cantidad de lluvia usa un modelo de dos salidas: BCE para ocurrencia y Smooth L1 sobre `log1p(mm)` para cantidad. Softplus asegura cantidades no negativas; el umbral se elige por F1 en validación entre 0,01 y 0,99, con desempate hacia 0,5. El código de este experimento fue reconstruido y requiere una nueva ejecución; los resultados guardados en la notebook son históricos.
+
+Para esta máquina Windows con RTX 2060 y controlador NVIDIA 517.00 se probó un entorno separado con Python 3.11, PyTorch 2.7.1 y CUDA 11.8. Con [uv](https://docs.astral.sh/uv/) instalado, se puede reproducir desde la raíz:
+
+```powershell
+uv venv --python 3.11 .venv-gpu
+uv pip install --python .venv-gpu\Scripts\python.exe "torch==2.7.1+cu118" "torchvision==0.22.1+cu118" --extra-index-url https://download.pytorch.org/whl/cu118
+uv pip install --python .venv-gpu\Scripts\python.exe -r requirements.txt
+.venv-gpu\Scripts\python.exe -m ipykernel install --sys-prefix --name vision2-goes-gpu --display-name "Python (vision2-goes GPU)"
+```
+
+Selecciona el intérprete `.venv-gpu` como kernel de la notebook. La celda de configuración muestra el dispositivo; si CUDA no está disponible, avisa que se usará CPU. Otras placas o controladores pueden requerir una combinación distinta de PyTorch y CUDA.
+
 ## Particiones y evaluación
 
 Entrenamiento: 2018–2023; validación: 2024; test: 2025. Una ventana se descarta si cruza los límites de una partición. La última imagen corresponde a las 15 UTC del día D y la etiqueta a D+1 hasta D+7 (00 UTC de D+1 a 00 UTC de D+8): queda un intervalo de 9 horas entre entrada y etiqueta. El test disponible en el experimento original comprende solo 12 semanas, por lo que no representa necesariamente todo un año. La comparación debe considerar BCE, precisión, recall, F1 e IoU, además de la referencia que siempre predice la clase mayoritaria. Las celdas vecinas están correlacionadas.

@@ -19,7 +19,7 @@ class ModeloMultiescala(nn.Module):
     ConvGRU sobre los 14 días y decoder convolucional sin conexiones de salto.
     """
 
-    def __init__(self, pooling=False, canales=16):
+    def __init__(self, pooling=False, canales=16, salidas=1):
         super().__init__()
         self.ramas = nn.ModuleList([nn.Sequential(nn.Conv2d(canales, 8, k, padding=k // 2), nn.ReLU()) for k in (1, 3, 5)])
         if pooling:
@@ -30,7 +30,7 @@ class ModeloMultiescala(nn.Module):
                                          nn.Conv2d(24, 16, 3, stride=2, padding=1), nn.ReLU())
         self.gru = ConvGRUCell(16, 16)
         self.decoder = nn.Sequential(nn.Conv2d(16, 32, 3, padding=1), nn.ReLU(), nn.Conv2d(32, 16, 1), nn.ReLU(),
-                                     nn.Conv2d(16, 1, 1))
+                                     nn.Conv2d(16, salidas, 1))
 
     def forward(self, x):
         h = None
@@ -72,7 +72,7 @@ class ModeloPreentrenado(nn.Module):
     """
 
     def __init__(self, backbone='resnet18', preentrenado=True, niveles=4, escala=2, ocultos=64,
-                 canales_decoder=(128, 64, 32, 16), congelar=False, canales=16):
+                 canales_decoder=(128, 64, 32, 16), congelar=False, canales=16, salidas=1):
         super().__init__()
         if not 2 <= niveles <= 5 or len(canales_decoder) < niveles - 1:
             raise ValueError('niveles debe estar entre 2 y 5, con un canal de decoder por cada salto')
@@ -96,7 +96,7 @@ class ModeloPreentrenado(nn.Module):
             bloques.append(BloqueDecoder(entrada, salto, salida))
             entrada = salida
         self.decoder = nn.ModuleList(bloques)
-        self.cabeza = nn.Conv2d(entrada, 1, 1)
+        self.cabeza = nn.Conv2d(entrada, salidas, 1)
 
     def train(self, modo=True):
         super().train(modo)
@@ -165,6 +165,16 @@ def evaluar(modelo, loader, device):
     return torch.cat(logits), torch.cat(ys), torch.cat(masks)
 
 
+def crear_optimizador(modelo, tasa, tasa_encoder=None, peso_decaimiento=1e-4):
+    ids_encoder = {id(p) for p in modelo.encoder.parameters()} if isinstance(modelo, ModeloPreentrenado) else set()
+    entrenables = [p for p in modelo.parameters() if p.requires_grad]
+    grupos = [{'params': [p for p in entrenables if id(p) not in ids_encoder], 'lr': tasa}]
+    del_encoder = [p for p in entrenables if id(p) in ids_encoder]
+    if del_encoder:
+        grupos.append({'params': del_encoder, 'lr': tasa_encoder or tasa})
+    return torch.optim.AdamW(grupos, weight_decay=peso_decaimiento)
+
+
 def entrenar(modelo, datos_train, datos_val, device, epocas, batch, tasa, tasa_encoder=None, paciencia=None,
              semilla=42, peso_decaimiento=1e-4, nombre=''):
     """Entrena con BCE enmascarada y conserva el estado con menor BCE de validación.
@@ -173,13 +183,8 @@ def entrenar(modelo, datos_train, datos_val, device, epocas, batch, tasa, tasa_e
     destruir los filtros de ImageNet en las primeras épocas; el resto usa `tasa`.
     """
     modelo.to(device)
-    ids_encoder = {id(p) for p in modelo.encoder.parameters()} if isinstance(modelo, ModeloPreentrenado) else set()
+    optim = crear_optimizador(modelo, tasa, tasa_encoder, peso_decaimiento)
     entrenables = [p for p in modelo.parameters() if p.requires_grad]
-    grupos = [{'params': [p for p in entrenables if id(p) not in ids_encoder], 'lr': tasa}]
-    del_encoder = [p for p in entrenables if id(p) in ids_encoder]
-    if del_encoder:
-        grupos.append({'params': del_encoder, 'lr': tasa_encoder or tasa})
-    optim = torch.optim.AdamW(grupos, weight_decay=peso_decaimiento)
     trainloader = DataLoader(datos_train, batch_size=batch, shuffle=True,
                              generator=torch.Generator().manual_seed(semilla))
     valloader = DataLoader(datos_val, batch_size=batch, shuffle=False)

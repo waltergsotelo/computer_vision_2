@@ -130,11 +130,14 @@ def leer_cpc(rutas_anuales, lat, lon):
     return dict(zip(fechas, valores))
 
 
-def etiqueta_semanal(fechas, lluvia, forma, umbral):
-    """Etiqueta binaria (lluvia acumulada >= umbral) y máscara de píxeles con dato los siete días."""
+def etiqueta_semanal(fechas, lluvia, forma, umbral, incluir_acumulado=False):
+    """Etiqueta binaria, máscara y, opcionalmente, acumulado semanal en mm."""
     campos = np.stack([lluvia.get(d, np.full(forma, np.nan, np.float32)) for d in fechas])
     valida = np.isfinite(campos).all(axis=0)
-    objetivo = np.where(valida, np.sum(campos, axis=0) >= umbral, 0).astype(np.float32)
+    acumulado = np.where(valida, np.sum(campos, axis=0), 0).astype(np.float32)
+    objetivo = (valida & (acumulado >= umbral)).astype(np.float32)
+    if incluir_acumulado:
+        return objetivo[None], valida[None], acumulado[None]
     return objetivo[None], valida[None]
 
 
@@ -203,10 +206,11 @@ def normalizar_goes(goes, media, desvio):
 class SemanalEnMemoria(Dataset):
     """Ventanas semanales con GOES ya normalizado en memoria y etiquetas precalculadas."""
 
-    def __init__(self, ejemplos, goes_normalizado, lluvia, forma, umbral):
+    def __init__(self, ejemplos, goes_normalizado, lluvia, forma, umbral, incluir_acumulado=False):
         self.ejemplos = ejemplos
         self.goes = goes_normalizado
-        self.etiquetas = [etiqueta_semanal(objetivo, lluvia, forma, umbral) for _, objetivo in ejemplos]
+        self.etiquetas = [etiqueta_semanal(objetivo, lluvia, forma, umbral, incluir_acumulado)
+                          for _, objetivo in ejemplos]
 
     def __len__(self):
         return len(self.ejemplos)
@@ -214,5 +218,4 @@ class SemanalEnMemoria(Dataset):
     def __getitem__(self, i):
         entrada, _ = self.ejemplos[i]
         x = np.stack([self.goes[dia] for dia in entrada])  # [días, bandas, alto, ancho]
-        y, m = self.etiquetas[i]
-        return torch.from_numpy(x), torch.from_numpy(y), torch.from_numpy(m)
+        return (torch.from_numpy(x), *(torch.from_numpy(etiqueta) for etiqueta in self.etiquetas[i]))

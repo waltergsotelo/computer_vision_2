@@ -1,4 +1,5 @@
 .venv/
+.venv-gpu/
 __pycache__/
 .ipynb_checkpoints/
 datos_crnn/
