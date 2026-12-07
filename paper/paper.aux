@@ -32,23 +32,20 @@
 \newlabel{fig:arch}{{2}{2}{Arquitectura común. Solo cambia el encoder (Tabla~\ref {tab:variantes}); el modelo base no usa saltos}{figure.2}{}}
 \@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {II-B}}Referencias sin imágenes}{2}{subsection.2.2}\protected@file@percent }
 \@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {II-C}}Arquitecturas}{2}{subsection.2.3}\protected@file@percent }
-\@writefile{lot}{\contentsline {table}{\numberline {II}{\ignorespaces Variantes, parámetros y latencia por predicción (14 días $\to $ un mapa, GPU Apple MPS).}}{2}{table.2}\protected@file@percent }
-\newlabel{tab:variantes}{{II}{2}{Variantes, parámetros y latencia por predicción (14 días $\to $ un mapa, GPU Apple MPS)}{table.2}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {II}{\ignorespaces Variantes, parámetros y latencia por predicción (14 días $\to $ un mapa, NVIDIA RTX 5060 Ti con CUDA).}}{2}{table.2}\protected@file@percent }
+\newlabel{tab:variantes}{{II}{2}{Variantes, parámetros y latencia por predicción (14 días $\to $ un mapa, NVIDIA RTX 5060 Ti con CUDA)}{table.2}{}}
 \@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {II-D}}Entrenamiento y evaluación}{2}{subsection.2.4}\protected@file@percent }
 \@writefile{toc}{\contentsline {section}{\numberline {III}Resultados experimentales}{2}{section.3}\protected@file@percent }
 \@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {III-A}}Validación (2024)}{2}{subsection.3.1}\protected@file@percent }
 \citation{sonderby2020,espeholt2022,ravuri2021}
-\@writefile{lot}{\contentsline {table}{\numberline {III}{\ignorespaces Validación 2024 (media $\pm $ desvío, 3 semillas). BCE con ambas densidades de ventanas; resto de métricas con ventana diaria. Mejor valor en negrita.}}{3}{table.3}\protected@file@percent }
-\newlabel{tab:val}{{III}{3}{Validación 2024 (media $\pm $ desvío, 3 semillas). BCE con ambas densidades de ventanas; resto de métricas con ventana diaria. Mejor valor en negrita}{table.3}{}}
 \@writefile{lof}{\contentsline {figure}{\numberline {3}{\ignorespaces BCE de validación por época (semilla 42). Los encoders grandes alcanzan su mínimo en las primeras épocas y sobreajustan; el modelo multiescala converge de forma estable.}}{3}{figure.3}\protected@file@percent }
 \newlabel{fig:curvas}{{3}{3}{BCE de validación por época (semilla 42). Los encoders grandes alcanzan su mínimo en las primeras épocas y sobreajustan; el modelo multiescala converge de forma estable}{figure.3}{}}
-\@writefile{lof}{\contentsline {figure}{\numberline {4}{\ignorespaces Calidad vs.\ costo: BCE de validación (media $\pm $ desvío), parámetros y latencia. El modelo de 32\,k parámetros es el mejor y el más rápido.}}{3}{figure.4}\protected@file@percent }
-\newlabel{fig:tradeoff}{{4}{3}{Calidad vs.\ costo: BCE de validación (media $\pm $ desvío), parámetros y latencia. El modelo de 32\,k parámetros es el mejor y el más rápido}{figure.4}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {4}{\ignorespaces Calidad vs.\ costo: BCE de validación (media $\pm $ desvío), parámetros y latencia en una RTX 5060 Ti. El modelo de 32\,k parámetros obtiene la mejor BCE con ventana diaria, aunque en esta GPU no es el más rápido.}}{3}{figure.4}\protected@file@percent }
+\newlabel{fig:tradeoff}{{4}{3}{Calidad vs.\ costo: BCE de validación (media $\pm $ desvío), parámetros y latencia en una RTX 5060 Ti. El modelo de 32\,k parámetros obtiene la mejor BCE con ventana diaria, aunque en esta GPU no es el más rápido}{figure.4}{}}
 \@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {III-B}}Test (enero--abril 2025)}{3}{subsection.3.2}\protected@file@percent }
-\@writefile{lot}{\contentsline {table}{\numberline {IV}{\ignorespaces Test 2025 (media $\pm $ desvío, 3 semillas, ventana diaria).}}{3}{table.4}\protected@file@percent }
-\newlabel{tab:test}{{IV}{3}{Test 2025 (media $\pm $ desvío, 3 semillas, ventana diaria)}{table.4}{}}
 \@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {III-C}}Extensión: estimación de la cantidad de lluvia}{3}{subsection.3.3}\protected@file@percent }
 \@writefile{toc}{\contentsline {section}{\numberline {IV}Discusión}{3}{section.4}\protected@file@percent }
+\@writefile{toc}{\contentsline {section}{\numberline {V}Conclusiones}{3}{section.5}\protected@file@percent }
 \bibcite{schmit2017}{1}
 \bibcite{sonderby2020}{2}
 \bibcite{espeholt2022}{3}
@@ -61,8 +58,11 @@
 \bibcite{ballas2016}{10}
 \bibcite{loshchilov2019}{11}
 \bibcite{wightman2019}{12}
+\@writefile{lot}{\contentsline {table}{\numberline {III}{\ignorespaces Validación 2024 (media $\pm $ desvío, 3 semillas). BCE con ambas densidades de ventanas; resto de métricas con ventana diaria. Mejor valor de cada columna entre los modelos en negrita.}}{4}{table.3}\protected@file@percent }
+\newlabel{tab:val}{{III}{4}{Validación 2024 (media $\pm $ desvío, 3 semillas). BCE con ambas densidades de ventanas; resto de métricas con ventana diaria. Mejor valor de cada columna entre los modelos en negrita}{table.3}{}}
 \@writefile{lof}{\contentsline {figure}{\numberline {5}{\ignorespaces Semana de test del 15 al 21 de enero de 2025: observado (CPC), climatología mensual, modelo multiescala y ResNet-18 con ImageNet. Gris: sin dato.}}{4}{figure.5}\protected@file@percent }
 \newlabel{fig:mapas}{{5}{4}{Semana de test del 15 al 21 de enero de 2025: observado (CPC), climatología mensual, modelo multiescala y ResNet-18 con ImageNet. Gris: sin dato}{figure.5}{}}
-\@writefile{toc}{\contentsline {section}{\numberline {V}Conclusiones}{4}{section.5}\protected@file@percent }
+\@writefile{lot}{\contentsline {table}{\numberline {IV}{\ignorespaces Test 2025 (media $\pm $ desvío, 3 semillas, ventana diaria).}}{4}{table.4}\protected@file@percent }
+\newlabel{tab:test}{{IV}{4}{Test 2025 (media $\pm $ desvío, 3 semillas, ventana diaria)}{table.4}{}}
 \@writefile{toc}{\contentsline {section}{Referencias}{4}{section*.1}\protected@file@percent }
 \gdef \@abspage@last{4}
