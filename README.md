@@ -13,17 +13,37 @@ El paper (formato IEEE) está en `paper/` (`paper.tex`, `paper.pdf`, `figs/`). P
 
 ### Resultados principales (experimento con preentrenados)
 
-Validación 2024, BCE media de 3 semillas (menor es mejor; la climatología mensual obtiene 0,534):
+Validación 2024, BCE media de 3 semillas (menor es mejor; la climatología mensual obtiene 0,534). Corrida guardada en la notebook, en una NVIDIA RTX 5060 Ti:
 
 | Variante | BCE ventana semanal | BCE ventana diaria |
 |---|---|---|
-| Multiescala desde cero (32 mil parámetros) | 0,523 | **0,510** |
-| ResNet-18 aleatorio | 0,521 | 0,516 |
-| ResNet-18 ImageNet | 0,544 | 0,534 |
-| ResNet-18 ImageNet congelado | 0,542 | 0,545 |
-| EfficientNet-B0 ImageNet | 0,546 | 0,542 |
+| Multiescala desde cero (32 mil parámetros) | 0,527 | **0,512** |
+| ResNet-18 aleatorio | **0,523** | 0,514 |
+| ResNet-18 ImageNet | 0,540 | 0,531 |
+| ResNet-18 ImageNet congelado | 0,543 | 0,543 |
+| EfficientNet-B0 ImageNet | 0,546 | 0,550 |
 
-El preentrenamiento en ImageNet no mejora la predicción; en test (12 semanas) ningún modelo supera claramente a la climatología. Detalles en el paper.
+El preentrenamiento en ImageNet no mejora la predicción; en test (12 semanas) ningún modelo supera a la climatología. Las tablas de `resultados/`, las figuras del paper y sus cifras provienen de esa misma corrida. Detalles en el paper.
+
+### Demo interactiva
+
+`demo/app.py` es un prototipo en [Gradio](https://www.gradio.app/) para las 12 semanas de test (enero a abril de 2025):
+
+- **Entrada:** se elige una semana y se ve la animación de los 14 días de la banda infrarroja 13 de GOES-16.
+- **Predicción:** se elige el modelo (multiescala elegido, ResNet-18 con ImageNet o ResNet-18 sin preentrenar) y la app muestra:
+  - el mapa de probabilidad y su latencia de inferencia;
+  - la máscara de lluvia, comparada con lo observado por CPC, según el umbral elegido;
+  - la climatología del mes;
+  - el acumulado en mm.
+- **Métricas de la semana:** BCE, Brier, F1, IoU y BSS contra la climatología.
+- **Resultados del experimento:** una segunda pestaña resume la comparación completa.
+
+Requiere haber ejecutado `TP_GOES16_preentrenados.ipynb`, porque usa sus checkpoints. Desde la raíz:
+
+```bash
+python demo/preparar_demo.py   # genera demo/paquete/ (unos 38 MB) y verifica que reproduce las métricas de test
+python demo/app.py             # abre http://127.0.0.1:7860
+```
 
 Módulos: `modelo_datos.py` (lectura de datos, ventanas, etiquetas, climatología, ConvGRU) y `modelos.py` (arquitecturas, entrenamiento, métricas y latencia). La segunda notebook escribe tablas en `resultados/` y checkpoints en `datos_crnn/modelos/` (ambos fuera de Git).
 
@@ -69,9 +89,9 @@ jupyter lab
 
 Para `TP_GOES16_preentrenados.ipynb`, instala `requirements.txt` y ejecuta desde la raíz del proyecto. La primera celda de código descarga desde los enlaces compartidos de Drive tanto en Colab como en local: guarda el ZIP GOES en `datos_crnn/`, extrae las imágenes de las 15 UTC en `datos_crnn/goes_diario/` y guarda los archivos CPC en `datos_crnn/cpc_diario/`. Reutiliza los archivos existentes y verifica que las imágenes extraídas coincidan con el ZIP. Se necesita espacio para el ZIP, su contenido y los archivos CPC; en Colab se pierden al reiniciar el entorno salvo que se use almacenamiento persistente.
 
-La sección de cantidad de lluvia usa un modelo de dos salidas: BCE para ocurrencia y Smooth L1 sobre `log1p(mm)` para cantidad. Softplus asegura cantidades no negativas; el umbral se elige por F1 en validación entre 0,01 y 0,99, con desempate hacia 0,5. El código de este experimento fue reconstruido y requiere una nueva ejecución; los resultados guardados en la notebook son históricos.
+La sección de cantidad de lluvia usa un modelo de dos salidas: BCE para ocurrencia y Smooth L1 sobre `log1p(mm)` para cantidad. Softplus asegura cantidades no negativas; el umbral se elige por F1 en validación entre 0,01 y 0,99, con desempate hacia 0,5.
 
-Para esta máquina Windows con RTX 2060 y controlador NVIDIA 517.00 se probó un entorno separado con Python 3.11, PyTorch 2.7.1 y CUDA 11.8. Con [uv](https://docs.astral.sh/uv/) instalado, se puede reproducir desde la raíz:
+Ejemplo de entorno con GPU probado en Windows con una RTX 2060 (controlador NVIDIA 517.00): Python 3.11, PyTorch 2.7.1 y CUDA 11.8. Con [uv](https://docs.astral.sh/uv/) instalado, se crea desde la raíz:
 
 ```powershell
 uv venv --python 3.11 .venv-gpu
@@ -86,4 +106,4 @@ Selecciona el intérprete `.venv-gpu` como kernel de la notebook. La celda de co
 
 Entrenamiento: 2018–2023; validación: 2024; test: 2025. Una ventana se descarta si cruza los límites de una partición. La última imagen corresponde a las 15 UTC del día D y la etiqueta a D+1 hasta D+7 (00 UTC de D+1 a 00 UTC de D+8): queda un intervalo de 9 horas entre entrada y etiqueta. El test disponible en el experimento original comprende solo 12 semanas, por lo que no representa necesariamente todo un año. La comparación debe considerar BCE, precisión, recall, F1 e IoU, además de la referencia que siempre predice la clase mayoritaria. Las celdas vecinas están correlacionadas.
 
-CPC es una estimación grillada basada en observaciones y tiene cobertura espacial incompleta. Las métricas se calculan solo sobre píxeles con lluvia válida durante toda la semana. En una corrida anterior, la variante con MaxPooling obtuvo F1 0,801 y recall 0,900 en validación; son resultados orientativos, no una garantía de reproducción exacta entre hardware y versiones.
+CPC es una estimación grillada basada en observaciones y tiene cobertura espacial incompleta. Las métricas se calculan solo sobre píxeles con lluvia válida durante toda la semana. En la corrida guardada en la notebook (NVIDIA RTX 5060 Ti), la variante con MaxPooling obtuvo BCE 0,534, F1 0,803 y recall 0,910 en validación; son resultados orientativos, no una garantía de reproducción exacta entre hardware y versiones.

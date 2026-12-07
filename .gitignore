@@ -3,6 +3,7 @@
 __pycache__/
 .ipynb_checkpoints/
 datos_crnn/
+demo/paquete/
 *.pt
 *.pth
 .DS_Store
