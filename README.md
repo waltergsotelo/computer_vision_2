@@ -45,6 +45,10 @@ python demo/preparar_demo.py   # genera demo/paquete/ (unos 38 MB) y verifica qu
 python demo/app.py             # abre http://127.0.0.1:7860
 ```
 
+### Presentación
+
+`presentacion/presentacion_final_lluvia_goes16.html` es la presentación final; se abre en cualquier navegador (flechas para avanzar, `N` para ver las notas del orador). Incluye la demo en video (`presentacion/demo_lluvia_goes16_editado.mp4`). Empieza con una diapositiva sobre el satélite GOES-16: la plataforma, el sensor ABI y sus 16 bandas, y el formato del dataset (un vector de 16 valores por celda, tensor 16 × 70 × 46 por día).
+
 Módulos: `modelo_datos.py` (lectura de datos, ventanas, etiquetas, climatología, ConvGRU) y `modelos.py` (arquitecturas, entrenamiento, métricas y latencia). La segunda notebook escribe tablas en `resultados/` y checkpoints en `datos_crnn/modelos/` (ambos fuera de Git).
 
 ---
