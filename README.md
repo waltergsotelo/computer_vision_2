@@ -75,7 +75,7 @@ python -m ipykernel install --user --name vision2-goes --display-name "Python (v
 python descargar_goes_diario.py --grilla cpc_grilla.nc --inicio 2018-01-01 --fin 2025-04-07 --hora 15
 ```
 
-La descarga se puede reanudar: omite archivos ya existentes. Por defecto exige 50 GiB libres y revisa el crecimiento de Git; ajustar `--min-libre-gib` según la máquina. El producto MCMIPF se obtiene del bucket público `noaa-goes16` de AWS sin credenciales. Algunos días pueden no estar disponibles: la notebook descarta ventanas de entrada incompletas. El tamaño del dataset, las fechas y las métricas pueden cambiar si cambia la cobertura.
+La descarga se puede reanudar: omite archivos ya existentes. Cada captura de disco completo pesa unos 360 MB: se baja a un temporal, se recorta a la región, se reduce y se borra, así que el período completo transfiere unos 950 GB pero ocupa unos 550 MB en disco. `--procesos` (4 por defecto) define cuántos días se procesan en paralelo; con unos 450 Mbps el período completo tarda alrededor de 5 horas. Por defecto exige 10 GiB libres (`--min-libre-gib`). Funciona en Linux, macOS y Windows. El producto MCMIPF se obtiene del bucket público `noaa-goes16` de AWS sin credenciales. Algunos días pueden no estar disponibles: la notebook descarta ventanas de entrada incompletas. El tamaño del dataset, las fechas y las métricas pueden cambiar si cambia la cobertura.
 
 2. Iniciar Jupyter desde la raíz del repositorio y abrir `TP_GOES16_lluvia_semanal.ipynb` o `TP_GOES16_preentrenados.ipynb` con el kernel **Python (vision2-goes)**:
 
@@ -88,6 +88,8 @@ jupyter lab
 ### Notebook de backbones en Colab o en local
 
 Para `TP_GOES16_preentrenados.ipynb`, instala `requirements.txt` y ejecuta desde la raíz del proyecto. La primera celda de código descarga desde los enlaces compartidos de Drive tanto en Colab como en local: guarda el ZIP GOES en `datos_crnn/`, extrae las imágenes de las 15 UTC en `datos_crnn/goes_diario/` y guarda los archivos CPC en `datos_crnn/cpc_diario/`. Reutiliza los archivos existentes y verifica que las imágenes extraídas coincidan con el ZIP. Se necesita espacio para el ZIP, su contenido y los archivos CPC; en Colab se pierden al reiniciar el entorno salvo que se use almacenamiento persistente.
+
+Cada variante se entrena con dos cantidades de datos (`PASOS_TRAIN`): una ventana por semana (287) y una por día (unas 7 veces más, solapadas); validación y test usan siempre una ventana por semana. Con tres semillas se entrenan 30 modelos (unos 45 minutos en una RTX 5060 Ti). Para una prueba rápida, dejar una sola semilla en `SEMILLAS` y `PASOS_TRAIN = [7]`. Los checkpoints quedan en `datos_crnn/modelos/`.
 
 La sección de cantidad de lluvia usa un modelo de dos salidas: BCE para ocurrencia y Smooth L1 sobre `log1p(mm)` para cantidad. Softplus asegura cantidades no negativas; el umbral se elige por F1 en validación entre 0,01 y 0,99, con desempate hacia 0,5.
 
